@@ -116,7 +116,8 @@ Token.Operators = Object.freeze([
     '**', '*', '/', '%',
     '<<', '>>',
     '==', '!=', '<=', '>=',
-    '>', '<', '=', ',']);
+    '>', '<', '=', ',',
+    '!', '#']);
 
 // There are special operators which are not recognized by the
 // tokenizer but later on represent a symbol with a new meaning.
@@ -131,6 +132,8 @@ const ASSOC = Object.freeze({
 // Token.Operator defines the precedence and associativity of
 // all operators recognized by the calculator.
 Token.OperatorPrecAssoc = {
+    '!': { prec: -1, assoc: ASSOC.LEFT },
+    '#': { prec: -1, assoc: ASSOC.LEFT },
     [Token.Symbols.UnaryMinus]: { prec: -3, assoc: ASSOC.RIGHT },
     '~': { prec: -3, assoc: ASSOC.RIGHT },
     '**': { prec: -4, assoc: ASSOC.RIGHT },
@@ -411,6 +414,42 @@ class RuntimeError extends Error {
     }
 }
 
+function factorial(a) {
+    if (a < 0n) {
+        throw new RuntimeError('factorial of a negative number is not defined');
+    }
+    let result = 1n;
+    for (let i = 2n; i <= a; ++i) {
+        result *= i;
+    }
+    return result;
+}
+
+function isPrime(n) {
+    if (n < 2n) {
+        return false;
+    }
+    for (let d = 2n; d * d <= n; ++d) {
+        if (n % d === 0n) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function primorial(a) {
+    if (a < 0n) {
+        throw new RuntimeError('primorial of a negative number is not defined');
+    }
+    let result = 1n;
+    for (let i = 2n; i <= a; ++i) {
+        if (isPrime(i)) {
+            result *= i;
+        }
+    }
+    return result;
+}
+
 class Calculator {
     constructor() {
         this.variables = {};
@@ -473,20 +512,27 @@ class Calculator {
                     return { error: args.error };
                 }
             }
-            else if (t.type === Token.Type.Operator && (t.value === Token.Symbols.UnaryMinus || t.value === '~')) {
-                const isNot = t.value === '~';
+            else if (t.type === Token.Type.Operator
+                &&
+                (t.value === Token.Symbols.UnaryMinus || t.value === '~' || t.value === '!' || t.value === '#')
+            ) {
                 if (s.notEmpty()) {
-                    switch (s.top.type) {
-                        case Token.Type.Literal:
-                            s.top.value = isNot ? ~s.top.value : -s.top.value;
-                            break;
-                        case Token.Type.Variable:
-                            s.top.value = isNot ? ~this.variables[s.top.value] : -this.variables[s.top.value];
-                            s.top.type = Token.Type.Literal;
-                            break;
-                        default:
-                            break;
+                    const a = (s.top.type === Token.Type.Literal)
+                        ? s.top.value
+                        : this.variables[s.top.value];
+                    try {
+                        switch (t.value) {
+                            case Token.Symbols.UnaryMinus: s.top.value = -a; break;
+                            case '~': s.top.value = ~a; break;
+                            case '!': s.top.value = factorial(a); break;
+                            case '#': s.top.value = primorial(a); break;
+                            default: break;
+                        }
                     }
+                    catch (e) {
+                        return { error: e };
+                    }
+                    s.top.type = Token.Type.Literal;
                 }
             }
             else {
