@@ -42,6 +42,11 @@ cargo install wasm-bindgen-cli --version <version>
 `deploy.sh` runs this automatically before collecting the files listed in
 `files-to-copy.txt`.
 
+If `wasm-opt` (from the [binaryen](https://github.com/WebAssembly/binaryen)
+project, e.g. `brew install binaryen` or `apt-get install binaryen`) is on
+`PATH`, `build-wasm.sh` runs it on the output as an extra optimization pass -
+it's optional, and skipped with a note if it's missing.
+
 ## Literature
 
  - Oliver Lau, Unendlich lang, BigInt: Rechnen mit beliebig großen ganzen Zahlen, [c’t 16/2019, S. 186](https://www.heise.de/select/ct/2019/16/1564400670423132)

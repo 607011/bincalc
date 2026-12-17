@@ -39,6 +39,9 @@ jobs:
           echo "Installing wasm-bindgen-cli $version"
           cargo install wasm-bindgen-cli --version "$version" --locked
 
+      - name: Install binaryen (for wasm-opt)
+        run: sudo apt-get update && sudo apt-get install -y binaryen
+
       - name: Build WASM bignum backend
         run: ./build-wasm.sh
 
