@@ -129,6 +129,15 @@ Token.Symbols = Object.freeze({ UnaryMinus: '\u{2212}' });
 // must not make a following '-' be read as unary minus.
 Token.PostfixOperators = Object.freeze(['!', '#']);
 
+// Assignment (plain or compound) is an expression whose value is whatever
+// was assigned - that's what makes a chained assignment like `a=b=1` work,
+// since the inner `b=1` has to produce a value for the outer `=` to
+// assign to `a`. But a *top-level* assignment (the whole line is just
+// `a=1`, or the outermost operator of `a=b=1`) still shows no result in
+// the output, same as before chaining was supported: see the
+// isAssignment check in Calculator.calculate().
+Token.AssignmentOperators = Object.freeze(['=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '&=', '|=', '^=']);
+
 const ASSOC = Object.freeze({
     LEFT: -1,
     RIGHT: +1,
@@ -877,17 +886,24 @@ class Calculator {
                     let r;
                     try {
                         switch (t.value) {
-                            case '=': this.variables[aToken.value] = b; break;
-                            case '+=': this.variables[aToken.value] = await arithmetic('add', (x, y) => x + y, a, b); break;
-                            case '-=': this.variables[aToken.value] = await arithmetic('sub', (x, y) => x - y, a, b); break;
-                            case '/=': this.variables[aToken.value] = await arithmetic('div', (x, y) => x / y, a, b); break;
-                            case '%=': this.variables[aToken.value] = await arithmetic('rem', (x, y) => x % y, a, b); break;
-                            case '*=': this.variables[aToken.value] = await arithmetic('mul', (x, y) => x * y, a, b); break;
-                            case '<<=': requireBigInt('<<=', a, b); this.variables[aToken.value] = a << b; break;
-                            case '>>=': requireBigInt('>>=', a, b); this.variables[aToken.value] = a >> b; break;
-                            case '&=': requireBigInt('&=', a, b); this.variables[aToken.value] = a & b; break;
-                            case '|=': requireBigInt('|=', a, b); this.variables[aToken.value] = a | b; break;
-                            case '^=': requireBigInt('^=', a, b); this.variables[aToken.value] = a ^ b; break;
+                            // Assignment is an expression too (its value is
+                            // whatever was assigned), so it pushes `r` back
+                            // onto the stack just like every other operator -
+                            // that's what lets a chained assignment like
+                            // `a=b=1` feed the inner `b=1` into the outer `=`.
+                            // A bare, top-level assignment still shows no
+                            // result, via the isAssignment check below.
+                            case '=': r = b; this.variables[aToken.value] = r; break;
+                            case '+=': r = await arithmetic('add', (x, y) => x + y, a, b); this.variables[aToken.value] = r; break;
+                            case '-=': r = await arithmetic('sub', (x, y) => x - y, a, b); this.variables[aToken.value] = r; break;
+                            case '/=': r = await arithmetic('div', (x, y) => x / y, a, b); this.variables[aToken.value] = r; break;
+                            case '%=': r = await arithmetic('rem', (x, y) => x % y, a, b); this.variables[aToken.value] = r; break;
+                            case '*=': r = await arithmetic('mul', (x, y) => x * y, a, b); this.variables[aToken.value] = r; break;
+                            case '<<=': requireBigInt('<<=', a, b); r = a << b; this.variables[aToken.value] = r; break;
+                            case '>>=': requireBigInt('>>=', a, b); r = a >> b; this.variables[aToken.value] = r; break;
+                            case '&=': requireBigInt('&=', a, b); r = a & b; this.variables[aToken.value] = r; break;
+                            case '|=': requireBigInt('|=', a, b); r = a | b; this.variables[aToken.value] = r; break;
+                            case '^=': requireBigInt('^=', a, b); r = a ^ b; this.variables[aToken.value] = r; break;
                             case '+': r = await arithmetic('add', (x, y) => x + y, a, b); break;
                             case '-': r = await arithmetic('sub', (x, y) => x - y, a, b); break;
                             case '*': r = await arithmetic('mul', (x, y) => x * y, a, b); break;
@@ -917,6 +933,11 @@ class Calculator {
                     }
                 }
             }
+        }
+        const lastToken = rpnTokens.top;
+        const isAssignment = lastToken && lastToken.type === Token.Type.Operator && Token.AssignmentOperators.indexOf(lastToken.value) >= 0;
+        if (isAssignment) {
+            return { result: undefined };
         }
         if (s.length === 1) {
             if (s.top.type === Token.Type.Variable) {
