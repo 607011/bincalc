@@ -449,10 +449,10 @@ class RuntimeError extends Error {
         super(message);
     }
     toJSON() {
-        return this._message;
+        return this.message;
     }
     toString() {
-        return this._message;
+        return this.message;
     }
 }
 
@@ -477,7 +477,24 @@ function setWasmBignum(impl) {
 // for 839393!, though not in Chrome). BigInt() itself refuses a '-' sign
 // on a non-decimal literal, so the sign has to be peeled off by hand.
 function bigIntFromHex(hex) {
-    return hex.startsWith('-') ? -BigInt(`0x${hex.slice(1)}`) : BigInt(`0x${hex}`);
+    const negative = hex.startsWith('-');
+    const digits = negative ? hex.slice(1) : hex;
+    let magnitude;
+    try {
+        magnitude = BigInt(`0x${digits}`);
+    }
+    catch (e) {
+        // Engines disagree, by orders of magnitude, on how large a BigInt
+        // they allow: Firefox/JavaScriptCore currently cap it at about
+        // 2^20 bits, Chrome at about 2^30 bits. A result that doesn't fit
+        // throws here as an opaque native RangeError ("BigInt is too
+        // large to allocate"), so turn it into something that explains
+        // *why*, since no amount of clever JS/WASM marshaling can make a
+        // too-big BigInt fit into a hard per-engine ceiling.
+        const bits = digits.length * 4;
+        throw new RuntimeError(`result needs about ${bits} bits, more than this browser's BigInt implementation allows (Firefox currently caps BigInt at about 2^20 bits, Chrome at about 2^30 bits); try a smaller operand, or a browser with a higher limit`);
+    }
+    return negative ? -magnitude : magnitude;
 }
 
 // Binary splitting: recursively halve the range of factors and multiply

@@ -22,10 +22,17 @@
 //! power-of-two base and a host engine's native binary BigInt
 //! representation is linear-time, while decimal is a true base conversion
 //! that some engines implement with an algorithm that is quadratic (or at
-//! least a lot more memory-hungry) in the digit count. For a multi-million-
-//! digit result that difference is the gap between "instant" and
-//! "RangeError: BigInt is too large to allocate" - a crash that was
-//! observed in Firefox (but not Chrome) for `839393!` before this change.
+//! least a lot more memory-hungry) in the digit count.
+//!
+//! That only helps up to a point, though: JS engines also disagree, by
+//! orders of magnitude, on the largest BigInt they'll allocate at all -
+//! Firefox/JavaScriptCore currently cap it at about 2^20 bits, Chrome at
+//! about 2^30 bits (see e.g. https://bugzilla.mozilla.org/show_bug.cgi?id=1838887).
+//! A result that doesn't fit (e.g. `839393!`, at roughly 15 million bits)
+//! throws a native "RangeError: BigInt is too large to allocate" in
+//! Firefox no matter how it was computed or marshaled; the JS side turns
+//! that into a message naming the actual bit count instead of propagating
+//! the opaque engine error (see bigIntFromHex() in numbercruncher.js).
 //!
 //! Both `n!` and the primorial are computed by binary splitting: the
 //! range of factors is recursively halved and the two halves are
