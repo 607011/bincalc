@@ -237,6 +237,18 @@ const AvailableFunctions = {
         },
         n: 1,
     },
+    toTime: {
+        f: (...[a]) => {
+            const negative = a < 0n;
+            const totalSeconds = negative ? -a : a;
+            const hours = totalSeconds / 3600n;
+            const minutes = (totalSeconds % 3600n) / 60n;
+            const seconds = totalSeconds % 60n;
+            const pad = v => v.toString().padStart(2, '0');
+            return `${negative ? '-' : ''}${hours}:${pad(minutes)}:${pad(seconds)}`;
+        },
+        n: 1,
+    },
 };
 
 // All functions defined in AvailableFunctions have the highest precedence
@@ -254,6 +266,7 @@ Token.Types = Object.freeze([
     { regex: new RegExp(`^(${Token.Operators.map(o => o.replace(/[\|\-\/\*\+\^\$]/g, '\\$&')).join('|')})`), type: Token.Type.Operator, name: 'operator' },
     { regex: /^b([01]+)/, type: Token.Type.Literal, base: 2, name: 'binary' },
     { regex: /^o([0-7]+)/, type: Token.Type.Literal, base: 8, name: 'octal' },
+    { regex: /^(\d{1,3}):([0-5]?\d)(?::([0-5]?\d))?/, type: Token.Type.Literal, base: 'time', name: 'time' },
     { regex: /^([0-9]+)/, type: Token.Type.Literal, base: 10, name: 'decimal' },
     { regex: /^x([0-9a-fA-F]+)/, type: Token.Type.Literal, base: 16, name: 'hexadecimal' },
     { regex: /^([a-zA-Z_][a-zA-Z0-9_]*)/, type: Token.Type.Variable, name: 'variable' },
@@ -278,7 +291,15 @@ class ShuntingYard {
                     switch (t.type) {
                         case Token.Type.Literal:
                             try {
-                                value = BigInt(Token.BasePrefix[t.base] + symbol);
+                                if (t.base === 'time') {
+                                    const hours = BigInt(m[1]);
+                                    const minutes = BigInt(m[2]);
+                                    const seconds = m[3] === undefined ? 0n : BigInt(m[3]);
+                                    value = hours * 3600n + minutes * 60n + seconds;
+                                }
+                                else {
+                                    value = BigInt(Token.BasePrefix[t.base] + symbol);
+                                }
                             }
                             catch (error) {
                                 return { error };

@@ -8,6 +8,9 @@
       (decimal), finally add the product of hexadecimal value <code>ff</code> and the octal value <code>77</code>.
       You can also assign values to variables like in <code>a = 2**128</code>.
       Choose number system of result output using the radio buttons.
+      Time literals like <code>17:53</code> or <code>1:20:20</code> (<code>hh:mm:ss</code>) are read as a number
+      of seconds, e.g. <code>17:53 + 1:20:20</code>; use <code>toTime(a)</code> to format a result back as
+      <code>hh:mm:ss</code>.
     </p>
     <div style="display: flex; flex-direction: row; flex-wrap: wrap">
       <table>
@@ -174,6 +177,10 @@
           <tr>
             <td><code>min(a, b)</code></td>
             <td>minimum</td>
+          </tr>
+          <tr>
+            <td><code>toTime(a)</code></td>
+            <td>format <code>a</code> seconds as <code>hh:mm:ss</code></td>
           </tr>
         </tbody>
       </table>

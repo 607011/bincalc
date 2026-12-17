@@ -35,7 +35,7 @@ self.onmessage = function(event) {
             postMessage({ error: error.message || error });
             break;
         }
-        if (typeof result === 'bigint' || result instanceof Array) {
+        if (typeof result === 'bigint' || typeof result === 'string' || result instanceof Array) {
             const renderT0 = Date.now();
             results.push({
                 expression: expr,
