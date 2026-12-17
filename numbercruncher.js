@@ -124,6 +124,11 @@ Token.Operators = Object.freeze([
 // Currently, only the unary minus belongs to these operators.
 Token.Symbols = Object.freeze({ UnaryMinus: '\u{2212}' });
 
+// Postfix operators complete the operand they follow (like a literal,
+// variable or right parenthesis would), so unlike other operators they
+// must not make a following '-' be read as unary minus.
+Token.PostfixOperators = Object.freeze(['!', '#']);
+
 const ASSOC = Object.freeze({
     LEFT: -1,
     RIGHT: +1,
@@ -330,7 +335,11 @@ class ShuntingYard {
                                 (
                                     tokens.length === 0 ||
                                     tokens.last.type === Token.Type.LeftParenthesis ||
-                                    Token.Operators.indexOf(tokens.last.value) >= 0
+                                    (
+                                        Token.Operators.indexOf(tokens.last.value) >= 0
+                                        &&
+                                        Token.PostfixOperators.indexOf(tokens.last.value) < 0
+                                    )
                                 )
                             ) {
                                 symbol = Token.Symbols.UnaryMinus;
