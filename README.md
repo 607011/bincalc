@@ -15,12 +15,19 @@ Write your formulas as you’re used to in JavaScript, one per line, e.g. `4*(b1
 ## Building
 
 The app itself is static (no build step). The postfix `!` (factorial) and
-`#` (primorial) operators, as well as `gcd()`, `lcm()`, `sqrt()`,
-`modpow()` and `isProbablePrime()`, are backed by a small WebAssembly
-module in `wasm-bignum/` for large operands, computed with its own linear
-memory instead of native `BigInt` (which has a fixed maximum size in JS
-engines). If it fails to load, all of them fall back to a pure-JS
-implementation automatically.
+`#` (primorial) operators, `gcd()`, `lcm()`, `sqrt()`, `modpow()` and
+`isProbablePrime()`, and - once a result would no longer fit into the
+browser's native `BigInt` at all (JS engines differ wildly here: Firefox
+currently caps it at about 2^20 bits, Chrome at about 2^30 bits) - the
+basic arithmetic/comparison operators too, are backed by a small
+WebAssembly module in `wasm-bignum/`, computed with its own linear memory
+instead of native `BigInt`. A value that has grown past the engine's cap
+stays represented as a hex string behind the scenes until an operation
+shrinks it back down, so a formula like `a!/(a#)-1` keeps working even
+once `a!` alone would be too large to exist as a native `BigInt`. If the
+WASM module fails to load, everything above falls back to a pure-JS
+implementation automatically - except a value that's already too large
+for native `BigInt`, which then can't be computed on at all.
 
 To (re)build it, you need the Rust toolchain with the `wasm32-unknown-unknown`
 target and a matching `wasm-bindgen-cli` (see the version pinned in

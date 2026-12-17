@@ -15,10 +15,12 @@
 
 //! Backing implementation for a few of the calculator's functions/operators
 //! that can get expensive on huge operands: `!` (factorial), `#`
-//! (primorial), `gcd()`, `lcm()`, `sqrt()`, `modpow()` and
-//! `isProbablePrime()`. Numbers cross the JS/WASM boundary as *hexadecimal*
-//! strings (`BigInt.prototype.toString(16)` on the way in, parsed back with
-//! a small helper on the way out), not decimal: converting between a
+//! (primorial), `gcd()`, `lcm()`, `sqrt()`, `modpow()`,
+//! `isProbablePrime()`, and the basic arithmetic/comparison operators
+//! (`add`/`sub`/`mul`/`div`/`rem`/`pow`/`compare`/`toRadixString`).
+//! Numbers cross the JS/WASM boundary as *hexadecimal* strings
+//! (`BigInt.prototype.toString(16)` on the way in, parsed back with a
+//! small helper on the way out), not decimal: converting between a
 //! power-of-two base and a host engine's native binary BigInt
 //! representation is linear-time, while decimal is a true base conversion
 //! that some engines implement with an algorithm that is quadratic (or at
@@ -29,10 +31,15 @@
 //! Firefox/JavaScriptCore currently cap it at about 2^20 bits, Chrome at
 //! about 2^30 bits (see e.g. https://bugzilla.mozilla.org/show_bug.cgi?id=1838887).
 //! A result that doesn't fit (e.g. `839393!`, at roughly 15 million bits)
-//! throws a native "RangeError: BigInt is too large to allocate" in
-//! Firefox no matter how it was computed or marshaled; the JS side turns
-//! that into a message naming the actual bit count instead of propagating
-//! the opaque engine error (see bigIntFromHex() in numbercruncher.js).
+//! can never exist as a native BigInt in a browser with a lower cap, no
+//! matter how it was computed or marshaled - so numbercruncher.js doesn't
+//! try to force it into one. Past that cap, a value stays a `BigNum`
+//! (a thin JS wrapper around the hex string), and every operator that
+//! might see one - `add`/`sub`/`mul`/`div`/`rem`/`pow`/`compare` here,
+//! plus `toRadixString` for the final display formatting - runs here
+//! instead of as native BigInt arithmetic, so the result is only ever
+//! translated back into a native BigInt (numFromHex() in
+//! numbercruncher.js) if and when it becomes small enough to fit again.
 //!
 //! Both `n!` and the primorial are computed by binary splitting: the
 //! range of factors is recursively halved and the two halves are
@@ -54,7 +61,7 @@
 //! library's probable-prime test.
 
 use num_bigint::{BigInt, BigUint, Sign};
-use num_traits::{Num, One, Zero};
+use num_traits::{Num, One, ToPrimitive, Zero};
 use wasm_bindgen::prelude::*;
 
 fn product_range(lo: u64, hi: u64) -> BigUint {
@@ -144,13 +151,17 @@ fn parse_hex_bigint(s: &str, fn_name: &str) -> Result<BigInt, JsValue> {
     Ok(BigInt::from_biguint(sign, magnitude))
 }
 
-fn to_hex_bigint(n: &BigInt) -> String {
-    let hex = n.magnitude().to_str_radix(16);
+fn to_radix_bigint(n: &BigInt, radix: u32) -> String {
+    let digits = n.magnitude().to_str_radix(radix);
     if n.sign() == Sign::Minus {
-        format!("-{}", hex)
+        format!("-{}", digits)
     } else {
-        hex
+        digits
     }
+}
+
+fn to_hex_bigint(n: &BigInt) -> String {
+    to_radix_bigint(n, 16)
 }
 
 fn gcd_raw(mut a: BigInt, mut b: BigInt) -> BigInt {
@@ -188,6 +199,93 @@ pub fn sqrt(n: &str) -> Result<String, JsValue> {
     let n = BigUint::from_str_radix(n, 16)
         .map_err(|_| JsValue::from_str("cannot calculate square root of negative numbers"))?;
     Ok(n.sqrt().to_str_radix(16))
+}
+
+// The basic arithmetic/comparison operators, for use once a value no
+// longer fits into the host engine's native BigInt (see the module
+// doc comment). Division and remainder are truncating (round toward
+// zero, remainder takes the sign of the dividend), matching both Rust's
+// and JS BigInt's semantics, so results agree with what the calculator's
+// native-BigInt fast path would have produced had the value been small
+// enough to take it.
+
+#[wasm_bindgen]
+pub fn add(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_hex_bigint(a, "add")?;
+    let b = parse_hex_bigint(b, "add")?;
+    Ok(to_hex_bigint(&(a + b)))
+}
+
+#[wasm_bindgen]
+pub fn sub(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_hex_bigint(a, "sub")?;
+    let b = parse_hex_bigint(b, "sub")?;
+    Ok(to_hex_bigint(&(a - b)))
+}
+
+#[wasm_bindgen]
+pub fn mul(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_hex_bigint(a, "mul")?;
+    let b = parse_hex_bigint(b, "mul")?;
+    Ok(to_hex_bigint(&(a * b)))
+}
+
+#[wasm_bindgen]
+pub fn div(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_hex_bigint(a, "div")?;
+    let b = parse_hex_bigint(b, "div")?;
+    if b.is_zero() {
+        return Err(JsValue::from_str("Division by zero"));
+    }
+    Ok(to_hex_bigint(&(a / b)))
+}
+
+#[wasm_bindgen]
+pub fn rem(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_hex_bigint(a, "rem")?;
+    let b = parse_hex_bigint(b, "rem")?;
+    if b.is_zero() {
+        return Err(JsValue::from_str("Division by zero"));
+    }
+    Ok(to_hex_bigint(&(a % b)))
+}
+
+#[wasm_bindgen]
+pub fn pow(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_hex_bigint(a, "pow")?;
+    let b = parse_hex_bigint(b, "pow")?;
+    if b.sign() == Sign::Minus {
+        return Err(JsValue::from_str("Exponent must be positive"));
+    }
+    let exponent = b
+        .to_u32()
+        .ok_or_else(|| JsValue::from_str("exponent is too large to compute"))?;
+    let magnitude = a.magnitude().pow(exponent);
+    let sign = if magnitude.is_zero() {
+        Sign::NoSign
+    } else if a.sign() == Sign::Minus && exponent % 2 == 1 {
+        Sign::Minus
+    } else {
+        Sign::Plus
+    };
+    Ok(to_hex_bigint(&BigInt::from_biguint(sign, magnitude)))
+}
+
+#[wasm_bindgen]
+pub fn compare(a: &str, b: &str) -> Result<i32, JsValue> {
+    let a = parse_hex_bigint(a, "compare")?;
+    let b = parse_hex_bigint(b, "compare")?;
+    Ok(match a.cmp(&b) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    })
+}
+
+#[wasm_bindgen(js_name = toRadixString)]
+pub fn to_radix_string(n: &str, radix: u32) -> Result<String, JsValue> {
+    let n = parse_hex_bigint(n, "toRadixString")?;
+    Ok(to_radix_bigint(&n, radix))
 }
 
 fn nonneg_residue(a: &BigInt, m: &BigUint) -> BigUint {

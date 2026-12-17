@@ -35,6 +35,14 @@ const wasmBignumReady = (async () => {
             sqrt: wasmBignum.sqrt,
             modpow: wasmBignum.modpow,
             isProbablePrime: wasmBignum.isProbablePrime,
+            add: wasmBignum.add,
+            sub: wasmBignum.sub,
+            mul: wasmBignum.mul,
+            div: wasmBignum.div,
+            rem: wasmBignum.rem,
+            pow: wasmBignum.pow,
+            compare: wasmBignum.compare,
+            toRadixString: wasmBignum.toRadixString,
         });
     }
     catch (e) {
@@ -61,11 +69,11 @@ self.onmessage = async function(event) {
             postMessage({ error: error.message || error });
             break;
         }
-        if (typeof result === 'bigint' || typeof result === 'string' || result instanceof Array) {
+        if (typeof result === 'bigint' || typeof result === 'string' || result instanceof Array || result instanceof BigNum) {
             const renderT0 = Date.now();
             results.push({
                 expression: expr,
-                result: result.toString(base),
+                result: result instanceof BigNum ? await toRadixStringValue(result, base) : result.toString(base),
             });
             dtRender += Date.now() - renderT0;
         }

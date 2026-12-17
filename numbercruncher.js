@@ -172,15 +172,16 @@ Token.OperatorPrecAssoc = {
 
 const AvailableFunctions = {
     max: {
-        f: (...[a, b]) => a > b ? a : b,
+        f: async (...[a, b]) => (await compareValues(a, b)) > 0 ? a : b,
         n: 2,
     },
     min: {
-        f: (...[a, b]) => a < b ? a : b,
+        f: async (...[a, b]) => (await compareValues(a, b)) < 0 ? a : b,
         n: 2,
     },
     popcnt: {
         f: (...[a]) => {
+            requireBigInt('popcnt()', a);
             let popcnt = 0n;
             while (a > 0n) {
                 if ((a & 1n) === 1n) {
@@ -196,70 +197,74 @@ const AvailableFunctions = {
         f: async (...[a, b]) => {
             if (wasmBignum) {
                 try {
-                    return bigIntFromHex(await wasmBignum.gcd(a.toString(16), b.toString(16)));
+                    return numFromHex(await wasmBignum.gcd(toHex(a), toHex(b)));
                 }
                 catch (e) {
                     throw new RuntimeError(`gcd: ${e}`);
                 }
             }
+            requireBigInt('gcd()', a, b);
             return gcdJs(a, b);
         },
         n: 2,
     },
     lcm: {
         f: async (...[a, b]) => {
-            if (a === 0n || b === 0n) {
+            if (isZeroValue(a) || isZeroValue(b)) {
                 return 0n;
             }
             if (wasmBignum) {
                 try {
-                    return bigIntFromHex(await wasmBignum.lcm(a.toString(16), b.toString(16)));
+                    return numFromHex(await wasmBignum.lcm(toHex(a), toHex(b)));
                 }
                 catch (e) {
                     throw new RuntimeError(`lcm: ${e}`);
                 }
             }
+            requireBigInt('lcm()', a, b);
             return a * b / gcdJs(a, b);
         },
         n: 2,
     },
     sign: {
-        f: (...[a]) => a < 0n ? -1n : 1n,
+        f: (...[a]) => isNeg(a) ? -1n : 1n,
         n: 1,
     },
     sqrt: {
         f: async (...[a]) => {
-            if (a < 0n) {
+            if (isNeg(a)) {
                 throw new RuntimeError('cannot calculate square root of negative numbers');
             }
             if (wasmBignum) {
                 try {
-                    return bigIntFromHex(await wasmBignum.sqrt(a.toString(16)));
+                    return numFromHex(await wasmBignum.sqrt(toHex(a)));
                 }
                 catch (e) {
                     throw new RuntimeError(`sqrt: ${e}`);
                 }
             }
+            requireBigInt('sqrt()', a);
             return sqrtJs(a);
         },
         n: 1,
     },
     modpow: {
         f: async (...[a, b, m]) => {
-            if (m === 0n) {
+            if (isZeroValue(m)) {
                 throw new RuntimeError('modpow: modulus must not be zero');
             }
-            if (b < 0n) {
+            if (isNeg(b)) {
                 throw new RuntimeError('modpow: negative exponent is not supported');
             }
             if (wasmBignum) {
                 try {
-                    return bigIntFromHex(await wasmBignum.modpow(a.toString(16), b.toString(16), m.toString(16)));
+                    return numFromHex(await wasmBignum.modpow(toHex(a), toHex(b), toHex(m)));
                 }
                 catch (e) {
                     throw new RuntimeError(`modpow: ${e}`);
                 }
             }
+            requireBigInt('modpow()', a, b, m);
             return modpowJs(a, b, m);
         },
         n: 3,
@@ -268,34 +273,36 @@ const AvailableFunctions = {
         f: async (...[a]) => {
             if (wasmBignum) {
                 try {
-                    return (await wasmBignum.isProbablePrime(a.toString(16))) ? Calculator.TRUE : Calculator.FALSE;
+                    return (await wasmBignum.isProbablePrime(toHex(a))) ? Calculator.TRUE : Calculator.FALSE;
                 }
                 catch (e) {
                     throw new RuntimeError(`isProbablePrime: ${e}`);
                 }
             }
+            requireBigInt('isProbablePrime()', a);
             return isProbablePrimeJs(a) ? Calculator.TRUE : Calculator.FALSE;
         },
         n: 1,
     },
     toBin: {
-        f: (...[a]) => a.toString(2),
+        f: async (...[a]) => await toRadixStringValue(a, 2),
         n: 1,
     },
     toOct: {
-        f: (...[a]) => a.toString(8),
+        f: async (...[a]) => await toRadixStringValue(a, 8),
         n: 1,
     },
     toDec: {
-        f: (...[a]) => a.toString(10),
+        f: async (...[a]) => await toRadixStringValue(a, 10),
         n: 1,
     },
     toHex: {
-        f: (...[a]) => a.toString(16),
+        f: async (...[a]) => await toRadixStringValue(a, 16),
         n: 1,
     },
     toTime: {
         f: (...[a]) => {
+            requireBigInt('toTime()', a);
             const negative = a < 0n;
             const totalSeconds = negative ? -a : a;
             const hours = totalSeconds / 3600n;
@@ -456,14 +463,16 @@ class RuntimeError extends Error {
     }
 }
 
-// `!`, `#`, gcd(), lcm(), sqrt(), modpow() and isProbablePrime() are, in
-// the worst case (huge operands), handled by a WASM module (see
-// wasm-bignum/) that computes
-// them with its own linear memory instead of native BigInt, which is
-// capped at a fixed bit length by the JS engine. setWasmBignum() is
-// called by worker-message-handler.js once that module has finished
-// loading; until then, and if it never loads, these fall back to the
-// pure-JS implementations below.
+// `!`, `#`, gcd(), lcm(), sqrt(), modpow(), isProbablePrime(), and (once
+// a value grows past this engine's native BigInt cap - see the BigNum
+// class below) the basic arithmetic/comparison operators too, are, in
+// the worst case, handled by a WASM module (see wasm-bignum/) that
+// computes them with its own linear memory instead of native BigInt.
+// setWasmBignum() is called by worker-message-handler.js once that
+// module has finished loading; until then, and if it never loads, the
+// functions fall back to the pure-JS implementations below, and a value
+// too large for native BigInt can't be computed on at all (see
+// requireBigInt()).
 let wasmBignum = null;
 function setWasmBignum(impl) {
     wasmBignum = impl;
@@ -476,25 +485,117 @@ function setWasmBignum(impl) {
 // (observed as "RangeError: BigInt is too large to allocate" in Firefox
 // for 839393!, though not in Chrome). BigInt() itself refuses a '-' sign
 // on a non-decimal literal, so the sign has to be peeled off by hand.
-function bigIntFromHex(hex) {
+// A number is either a plain BigInt - the fast path, used for every
+// normal-sized calculation in every browser, completely unaffected by
+// anything below - or, once it would no longer fit into *this* engine's
+// native BigInt (Firefox/JavaScriptCore currently cap it at about 2^20
+// bits, Chrome at about 2^30 bits), a BigNum: a thin wrapper around the
+// hex string the WASM module produced. A BigNum is never computed on in
+// JS; every arithmetic/comparison operator that might see one delegates
+// to the WASM module instead (see arithmetic()/compareValues() below),
+// using the same hex-string marshaling as !/#/gcd()/etc. If an operation
+// on a BigNum shrinks it back under the engine's cap, numFromHex() hands
+// back a plain BigInt again, so the fast path resumes automatically.
+class BigNum {
+    constructor(hex) {
+        this.hex = hex;
+    }
+}
+
+function toHex(v) {
+    return typeof v === 'bigint' ? v.toString(16) : v.hex;
+}
+
+function isNeg(v) {
+    return toHex(v).startsWith('-');
+}
+
+function isZeroValue(v) {
+    return typeof v === 'bigint' ? v === 0n : v.hex === '0';
+}
+
+function negateValue(v) {
+    if (typeof v === 'bigint') {
+        return -v;
+    }
+    const hex = v.hex;
+    if (hex === '0') {
+        return v;
+    }
+    return new BigNum(hex.startsWith('-') ? hex.slice(1) : `-${hex}`);
+}
+
+// Tries to turn a hex string (as returned by the WASM module) back into
+// a plain, native BigInt. If that overflows this engine's BigInt cap,
+// the value stays a BigNum rather than throwing - see the class comment
+// above.
+function numFromHex(hex) {
     const negative = hex.startsWith('-');
     const digits = negative ? hex.slice(1) : hex;
-    let magnitude;
     try {
-        magnitude = BigInt(`0x${digits}`);
+        const magnitude = BigInt(`0x${digits}`);
+        return negative ? -magnitude : magnitude;
     }
     catch (e) {
-        // Engines disagree, by orders of magnitude, on how large a BigInt
-        // they allow: Firefox/JavaScriptCore currently cap it at about
-        // 2^20 bits, Chrome at about 2^30 bits. A result that doesn't fit
-        // throws here as an opaque native RangeError ("BigInt is too
-        // large to allocate"), so turn it into something that explains
-        // *why*, since no amount of clever JS/WASM marshaling can make a
-        // too-big BigInt fit into a hard per-engine ceiling.
-        const bits = digits.length * 4;
-        throw new RuntimeError(`result needs about ${bits} bits, more than this browser's BigInt implementation allows (Firefox currently caps BigInt at about 2^20 bits, Chrome at about 2^30 bits); try a smaller operand, or a browser with a higher limit`);
+        return new BigNum(hex);
     }
-    return negative ? -magnitude : magnitude;
+}
+
+function requireBigInt(context, ...values) {
+    for (const v of values) {
+        if (v instanceof BigNum) {
+            throw new RuntimeError(`${context} does not support numbers this large`);
+        }
+    }
+}
+
+// Runs a binary arithmetic operator: tries native BigInt first, so every
+// normal-sized calculation is unaffected, and only falls back to the
+// WASM module - which computes on the hex-string representation instead
+// of a native BigInt - if the native attempt overflows this engine's
+// BigInt cap (not for an unrelated RangeError, like division by zero or
+// a negative '**' exponent, which should surface as-is), or if an
+// operand is already a BigNum for that same reason.
+async function arithmetic(wasmFnName, nativeOp, a, b) {
+    if (typeof a === 'bigint' && typeof b === 'bigint') {
+        try {
+            return nativeOp(a, b);
+        }
+        catch (e) {
+            if (!(e instanceof RangeError) || !/too large|exceeded/i.test(e.message)) {
+                throw e;
+            }
+        }
+    }
+    if (!wasmBignum) {
+        throw new RuntimeError("this result is too large for this browser's native BigInt, and the WASM backend needed to represent numbers this large failed to load");
+    }
+    try {
+        return numFromHex(await wasmBignum[wasmFnName](toHex(a), toHex(b)));
+    }
+    catch (e) {
+        throw new RuntimeError(`${wasmFnName}: ${e}`);
+    }
+}
+
+async function compareValues(a, b) {
+    if (typeof a === 'bigint' && typeof b === 'bigint') {
+        return a < b ? -1 : (a > b ? 1 : 0);
+    }
+    if (!wasmBignum) {
+        throw new RuntimeError('comparing numbers this large needs the WASM backend, which failed to load in this browser');
+    }
+    return await wasmBignum.compare(toHex(a), toHex(b));
+}
+
+async function toRadixStringValue(v, radix) {
+    if (typeof v === 'bigint') {
+        return v.toString(radix);
+    }
+    if (!wasmBignum) {
+        throw new RuntimeError('formatting a number this large needs the WASM backend, which failed to load in this browser');
+    }
+    return await wasmBignum.toRadixString(v.hex, radix);
 }
 
 // Binary splitting: recursively halve the range of factors and multiply
@@ -644,32 +745,34 @@ function isProbablePrimeJs(n) {
 }
 
 async function factorial(a) {
-    if (a < 0n) {
+    if (isNeg(a)) {
         throw new RuntimeError('factorial of a negative number is not defined');
     }
     if (wasmBignum) {
         try {
-            return bigIntFromHex(await wasmBignum.factorial(a.toString(16)));
+            return numFromHex(await wasmBignum.factorial(toHex(a)));
         }
         catch (e) {
             throw new RuntimeError(`factorial: ${e}`);
         }
     }
+    requireBigInt('!', a);
     return factorialJs(a);
 }
 
 async function primorial(a) {
-    if (a < 0n) {
+    if (isNeg(a)) {
         throw new RuntimeError('primorial of a negative number is not defined');
     }
     if (wasmBignum) {
         try {
-            return bigIntFromHex(await wasmBignum.primorial(a.toString(16)));
+            return numFromHex(await wasmBignum.primorial(toHex(a)));
         }
         catch (e) {
             throw new RuntimeError(`primorial: ${e}`);
         }
     }
+    requireBigInt('#', a);
     return primorialJs(a);
 }
 
@@ -709,7 +812,7 @@ class Calculator {
                             const value = (token.type === Token.Type.Literal)
                                 ? token.value
                                 : this.variables[token.value];
-                            if (typeof value === 'bigint') {
+                            if (typeof value === 'bigint' || value instanceof BigNum) {
                                 args.unshift(value);
                             }
                             else {
@@ -745,8 +848,8 @@ class Calculator {
                         : this.variables[s.top.value];
                     try {
                         switch (t.value) {
-                            case Token.Symbols.UnaryMinus: s.top.value = -a; break;
-                            case '~': s.top.value = ~a; break;
+                            case Token.Symbols.UnaryMinus: s.top.value = negateValue(a); break;
+                            case '~': requireBigInt('~', a); s.top.value = ~a; break;
                             case '!': s.top.value = await factorial(a); break;
                             case '#': s.top.value = await primorial(a); break;
                             default: break;
@@ -775,33 +878,33 @@ class Calculator {
                     try {
                         switch (t.value) {
                             case '=': this.variables[aToken.value] = b; break;
-                            case '+=': this.variables[aToken.value] = a + b; break;
-                            case '-=': this.variables[aToken.value] = a - b; break;
-                            case '/=': this.variables[aToken.value] = a / b; break;
-                            case '%=': this.variables[aToken.value] = a % b; break;
-                            case '*=': this.variables[aToken.value] = a * b; break;
-                            case '<<=': this.variables[aToken.value] = a << b; break;
-                            case '>>=': this.variables[aToken.value] = a >> b; break;
-                            case '&=': this.variables[aToken.value] = a & b; break;
-                            case '|=': this.variables[aToken.value] = a | b; break;
-                            case '^=': this.variables[aToken.value] = a ^ b; break;
-                            case '+': r = a + b; break;
-                            case '-': r = a - b; break;
-                            case '*': r = a * b; break;
-                            case '**': r = a ** b; break;
-                            case '/': r = a / b; break;
-                            case '%': r = a % b; break;
-                            case '^': r = a ^ b; break;
-                            case '|': r = a | b; break;
-                            case '&': r = a & b; break;
-                            case '<<': r = a << b; break;
-                            case '>>': r = a >> b; break;
-                            case '<': r = a < b ? Calculator.TRUE : Calculator.FALSE; break;
-                            case '>': r = a > b ? Calculator.TRUE : Calculator.FALSE; break;
-                            case '<=': r = a <= b ? Calculator.TRUE : Calculator.FALSE; break;
-                            case '>=': r = a >= b ? Calculator.TRUE : Calculator.FALSE; break;
-                            case '==': r = a == b ? Calculator.TRUE : Calculator.FALSE; break;
-                            case '!=': r = a != b ? Calculator.TRUE : Calculator.FALSE; break;
+                            case '+=': this.variables[aToken.value] = await arithmetic('add', (x, y) => x + y, a, b); break;
+                            case '-=': this.variables[aToken.value] = await arithmetic('sub', (x, y) => x - y, a, b); break;
+                            case '/=': this.variables[aToken.value] = await arithmetic('div', (x, y) => x / y, a, b); break;
+                            case '%=': this.variables[aToken.value] = await arithmetic('rem', (x, y) => x % y, a, b); break;
+                            case '*=': this.variables[aToken.value] = await arithmetic('mul', (x, y) => x * y, a, b); break;
+                            case '<<=': requireBigInt('<<=', a, b); this.variables[aToken.value] = a << b; break;
+                            case '>>=': requireBigInt('>>=', a, b); this.variables[aToken.value] = a >> b; break;
+                            case '&=': requireBigInt('&=', a, b); this.variables[aToken.value] = a & b; break;
+                            case '|=': requireBigInt('|=', a, b); this.variables[aToken.value] = a | b; break;
+                            case '^=': requireBigInt('^=', a, b); this.variables[aToken.value] = a ^ b; break;
+                            case '+': r = await arithmetic('add', (x, y) => x + y, a, b); break;
+                            case '-': r = await arithmetic('sub', (x, y) => x - y, a, b); break;
+                            case '*': r = await arithmetic('mul', (x, y) => x * y, a, b); break;
+                            case '**': r = await arithmetic('pow', (x, y) => x ** y, a, b); break;
+                            case '/': r = await arithmetic('div', (x, y) => x / y, a, b); break;
+                            case '%': r = await arithmetic('rem', (x, y) => x % y, a, b); break;
+                            case '^': requireBigInt('^', a, b); r = a ^ b; break;
+                            case '|': requireBigInt('|', a, b); r = a | b; break;
+                            case '&': requireBigInt('&', a, b); r = a & b; break;
+                            case '<<': requireBigInt('<<', a, b); r = a << b; break;
+                            case '>>': requireBigInt('>>', a, b); r = a >> b; break;
+                            case '<': r = (await compareValues(a, b)) < 0 ? Calculator.TRUE : Calculator.FALSE; break;
+                            case '>': r = (await compareValues(a, b)) > 0 ? Calculator.TRUE : Calculator.FALSE; break;
+                            case '<=': r = (await compareValues(a, b)) <= 0 ? Calculator.TRUE : Calculator.FALSE; break;
+                            case '>=': r = (await compareValues(a, b)) >= 0 ? Calculator.TRUE : Calculator.FALSE; break;
+                            case '==': r = (await compareValues(a, b)) === 0 ? Calculator.TRUE : Calculator.FALSE; break;
+                            case '!=': r = (await compareValues(a, b)) !== 0 ? Calculator.TRUE : Calculator.FALSE; break;
                             case ',': break;
                             default: return { error: `unknown operator: ${t.value}` };
                         }
@@ -809,7 +912,7 @@ class Calculator {
                     catch (e) {
                         return { error: `${e.name}: ${e.message || ''}` };
                     }
-                    if (typeof r === 'bigint') {
+                    if (typeof r === 'bigint' || r instanceof BigNum) {
                         s.push(new Token(Token.Type.Literal, r));
                     }
                 }
