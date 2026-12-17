@@ -32,8 +32,15 @@
 //! loop (sign-of-dividend remainder, zero short-circuit) bit for bit
 //! instead of using num-integer's "canonical" non-negative gcd, so the
 //! WASM and JS-fallback paths can never disagree on a negative operand.
+//!
+//! `isProbablePrime()` is a fixed-witness Miller-Rabin test (the first
+//! 12 primes as bases), not a true/false certainty: that's also why it
+//! isn't called `isPrime()`. Those witnesses are a well-known
+//! deterministic set below 3.3*10^24; above that they're "merely" an
+//! astronomically unlikely false positive, same as every other bignum
+//! library's probable-prime test.
 
-use num_bigint::{BigInt, BigUint};
+use num_bigint::{BigInt, BigUint, Sign};
 use num_traits::{One, Zero};
 use wasm_bindgen::prelude::*;
 
@@ -145,4 +152,80 @@ pub fn sqrt(n: &str) -> Result<String, JsValue> {
         .parse::<BigUint>()
         .map_err(|_| JsValue::from_str("cannot calculate square root of negative numbers"))?;
     Ok(n.sqrt().to_string())
+}
+
+fn nonneg_residue(a: &BigInt, m: &BigUint) -> BigUint {
+    let m_signed = BigInt::from(m.clone());
+    let r = ((a % &m_signed) + &m_signed) % &m_signed;
+    r.to_biguint()
+        .expect("residue is non-negative by construction")
+}
+
+#[wasm_bindgen]
+pub fn modpow(a: &str, b: &str, m: &str) -> Result<String, JsValue> {
+    let a = parse_bigint(a, "modpow")?;
+    let b = parse_bigint(b, "modpow")?;
+    let m = parse_bigint(m, "modpow")?;
+    if m.is_zero() {
+        return Err(JsValue::from_str("modpow: modulus must not be zero"));
+    }
+    if b.sign() == Sign::Minus {
+        return Err(JsValue::from_str("modpow: negative exponent is not supported"));
+    }
+    let modulus = m.magnitude().clone();
+    let base = nonneg_residue(&a, &modulus);
+    let exponent = b.to_biguint().expect("exponent is non-negative by construction");
+    Ok(base.modpow(&exponent, &modulus).to_string())
+}
+
+// First 12 primes: a fixed, well-known Miller-Rabin witness set that is
+// deterministic for every n < 3.3*10^24, and gives a vanishingly small
+// false-positive chance above that.
+const MR_WITNESSES: &[u64] = &[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+
+fn is_composite_witness(n: &BigUint, n_minus_one: &BigUint, d: &BigUint, r: u32, a: &BigUint) -> bool {
+    let mut x = a.modpow(d, n);
+    if x.is_one() || &x == n_minus_one {
+        return false;
+    }
+    for _ in 1..r {
+        x = (&x * &x) % n;
+        if &x == n_minus_one {
+            return false;
+        }
+    }
+    true
+}
+
+#[wasm_bindgen(js_name = isProbablePrime)]
+pub fn is_probable_prime(n: &str) -> Result<bool, JsValue> {
+    let n: BigUint = n
+        .parse()
+        .map_err(|_| JsValue::from_str("isProbablePrime: operand must be a non-negative integer"))?;
+    if n < BigUint::from(2u32) {
+        return Ok(false);
+    }
+    for &p in MR_WITNESSES {
+        let p = BigUint::from(p);
+        if n == p {
+            return Ok(true);
+        }
+        if (&n % &p).is_zero() {
+            return Ok(false);
+        }
+    }
+    let n_minus_one = &n - BigUint::one();
+    let mut d = n_minus_one.clone();
+    let mut r: u32 = 0;
+    let two = BigUint::from(2u32);
+    while (&d % &two).is_zero() {
+        d /= &two;
+        r += 1;
+    }
+    for &a in MR_WITNESSES {
+        if is_composite_witness(&n, &n_minus_one, &d, r, &BigUint::from(a)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

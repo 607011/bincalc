@@ -244,6 +244,40 @@ const AvailableFunctions = {
         },
         n: 1,
     },
+    modpow: {
+        f: async (...[a, b, m]) => {
+            if (m === 0n) {
+                throw new RuntimeError('modpow: modulus must not be zero');
+            }
+            if (b < 0n) {
+                throw new RuntimeError('modpow: negative exponent is not supported');
+            }
+            if (wasmBignum) {
+                try {
+                    return BigInt(await wasmBignum.modpow(a.toString(), b.toString(), m.toString()));
+                }
+                catch (e) {
+                    throw new RuntimeError(`modpow: ${e}`);
+                }
+            }
+            return modpowJs(a, b, m);
+        },
+        n: 3,
+    },
+    isProbablePrime: {
+        f: async (...[a]) => {
+            if (wasmBignum) {
+                try {
+                    return (await wasmBignum.isProbablePrime(a.toString())) ? Calculator.TRUE : Calculator.FALSE;
+                }
+                catch (e) {
+                    throw new RuntimeError(`isProbablePrime: ${e}`);
+                }
+            }
+            return isProbablePrimeJs(a) ? Calculator.TRUE : Calculator.FALSE;
+        },
+        n: 1,
+    },
     toBin: {
         f: (...[a]) => a.toString(2),
         n: 1,
@@ -422,8 +456,9 @@ class RuntimeError extends Error {
     }
 }
 
-// `!`, `#`, gcd(), lcm() and sqrt() are, in the worst case (huge
-// operands), handled by a WASM module (see wasm-bignum/) that computes
+// `!`, `#`, gcd(), lcm(), sqrt(), modpow() and isProbablePrime() are, in
+// the worst case (huge operands), handled by a WASM module (see
+// wasm-bignum/) that computes
 // them with its own linear memory instead of native BigInt, which is
 // capped at a fixed bit length by the JS engine. setWasmBignum() is
 // called by worker-message-handler.js once that module has finished
@@ -515,6 +550,69 @@ function sqrtJs(a) {
         shift -= 2n;
     }
     return result;
+}
+
+function modpowBigInt(base, exponent, modulus) {
+    base = ((base % modulus) + modulus) % modulus;
+    let result = 1n;
+    while (exponent > 0n) {
+        if (exponent & 1n) {
+            result = (result * base) % modulus;
+        }
+        exponent >>= 1n;
+        base = (base * base) % modulus;
+    }
+    return result;
+}
+
+function modpowJs(a, b, m) {
+    return modpowBigInt(a, b, m < 0n ? -m : m);
+}
+
+// Mirrors wasm-bignum's fixed-witness Miller-Rabin test exactly (same
+// witnesses, same algorithm), so the WASM and JS-fallback paths can't
+// disagree on a borderline composite.
+const MR_WITNESSES = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n];
+
+function isCompositeWitness(n, nMinusOne, d, r, a) {
+    let x = modpowBigInt(a, d, n);
+    if (x === 1n || x === nMinusOne) {
+        return false;
+    }
+    for (let i = 1n; i < r; ++i) {
+        x = (x * x) % n;
+        if (x === nMinusOne) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isProbablePrimeJs(n) {
+    if (n < 2n) {
+        return false;
+    }
+    for (const p of MR_WITNESSES) {
+        if (n === p) {
+            return true;
+        }
+        if (n % p === 0n) {
+            return false;
+        }
+    }
+    const nMinusOne = n - 1n;
+    let d = nMinusOne;
+    let r = 0n;
+    while (d % 2n === 0n) {
+        d /= 2n;
+        ++r;
+    }
+    for (const a of MR_WITNESSES) {
+        if (isCompositeWitness(n, nMinusOne, d, r, a)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 async function factorial(a) {
