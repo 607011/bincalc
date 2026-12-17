@@ -17,6 +17,8 @@
 (function (window) {
     'use strict';
 
+    const VERSION = '1.0.6';
+
     let inputPaneEl = null;
     let msgEl = null;
     let msgContainerEl = null;
@@ -123,7 +125,7 @@
         if (isCalculating) {
             isCalculating = false;
             numberCruncher.terminate();
-            numberCruncher = new Worker('numbercruncher.js');
+            initWorker();
             loaderIconEl.classList.add('hidden');
         }
     };
@@ -186,7 +188,7 @@
     };
 
     const init = () => {
-        console.info('Arbitrary Precision Calculator.');
+        console.info('%cArbitrary Precision Calculator v%s', 'font-weight: bold; color: rgb(230, 90, 90)', VERSION);
         try {
             const x = BigInt(0);
         }

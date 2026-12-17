@@ -107,8 +107,8 @@ Token.BasePrefix = Object.freeze({ 2: '0b', 8: '0o', 10: '', 16: '0x' });
 
 // Token.Operators contains the list of valid operators.
 Token.Operators = Object.freeze([
-    '~=', '~', '&=', '^=',
-    '/=', '%=',
+    '~', '&=', '^=', '|=',
+    '/=', '%=', '*=',
     '+=', '-=',
     '<<=', '>>=',
     '^', '&', '|',
@@ -316,7 +316,6 @@ class ShuntingYard {
         const ops = new Stack();
         const queue = new Queue();
         for (const token of tokens) {
-            console.debug(`QUEUE: ${dumpQueue(queue)}\nSTACK: ${dumpStack(ops)}`);
             switch (token.type) {
                 case Token.Type.Literal:
                 // fall-through
@@ -334,6 +333,8 @@ class ShuntingYard {
                         ops.pop();
                     }
                     break;
+                case Token.Type.Function:
+                    // fall-through
                 case Token.Type.Operator:
                     while (ops.notEmpty() &&
                         (ops.top.type !== Token.Type.LeftParenthesis)
@@ -356,7 +357,6 @@ class ShuntingYard {
         }
         while (ops.length > 0) {
             queue.push(ops.pop());
-            console.debug(`QUEUE: ${dumpQueue(queue)}\nSTACK: ${dumpStack(ops)}`);
         }
         return queue;
     }
@@ -436,14 +436,15 @@ class Calculator {
                     return { error: args.error };
                 }
             }
-            else if (t.type === Token.Type.Operator && t.value === Token.Symbols.UnaryMinus) {
+            else if (t.type === Token.Type.Operator && (t.value === Token.Symbols.UnaryMinus || t.value === '~')) {
+                const isNot = t.value === '~';
                 if (s.notEmpty()) {
                     switch (s.top.type) {
                         case Token.Type.Literal:
-                            s.top.value = -s.top.value;
+                            s.top.value = isNot ? ~s.top.value : -s.top.value;
                             break;
                         case Token.Type.Variable:
-                            s.top.value = -this.variables[s.top.value];
+                            s.top.value = isNot ? ~this.variables[s.top.value] : -this.variables[s.top.value];
                             s.top.type = Token.Type.Literal;
                             break;
                         default:
