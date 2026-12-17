@@ -237,6 +237,22 @@ const AvailableFunctions = {
         },
         n: 1,
     },
+    toBin: {
+        f: (...[a]) => a.toString(2),
+        n: 1,
+    },
+    toOct: {
+        f: (...[a]) => a.toString(8),
+        n: 1,
+    },
+    toDec: {
+        f: (...[a]) => a.toString(10),
+        n: 1,
+    },
+    toHex: {
+        f: (...[a]) => a.toString(16),
+        n: 1,
+    },
     toTime: {
         f: (...[a]) => {
             const negative = a < 0n;
