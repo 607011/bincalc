@@ -193,23 +193,33 @@ const AvailableFunctions = {
         n: 1,
     },
     gcd: {
-        f: (...[a, b]) => {
-            if (a === 0n || b === 0n) {
-                return 0n;
+        f: async (...[a, b]) => {
+            if (wasmBignum) {
+                try {
+                    return BigInt(await wasmBignum.gcd(a.toString(), b.toString()));
+                }
+                catch (e) {
+                    throw new RuntimeError(`gcd: ${e}`);
+                }
             }
-            while (b !== 0n) {
-                [a, b] = [b, a % b];
-            }
-            return a;
+            return gcdJs(a, b);
         },
         n: 2,
     },
     lcm: {
-        f: (...[a, b]) => {
+        f: async (...[a, b]) => {
             if (a === 0n || b === 0n) {
                 return 0n;
             }
-            return a * b / AvailableFunctions.gcd.f(a, b);
+            if (wasmBignum) {
+                try {
+                    return BigInt(await wasmBignum.lcm(a.toString(), b.toString()));
+                }
+                catch (e) {
+                    throw new RuntimeError(`lcm: ${e}`);
+                }
+            }
+            return a * b / gcdJs(a, b);
         },
         n: 2,
     },
@@ -218,30 +228,19 @@ const AvailableFunctions = {
         n: 1,
     },
     sqrt: {
-        f: (...[a]) => {
+        f: async (...[a]) => {
             if (a < 0n) {
                 throw new RuntimeError('cannot calculate square root of negative numbers');
             }
-            else if (a < 2n) {
-                return a;
-            }
-            let shift = 2n;
-            let nShifted = a >> shift;
-            while (nShifted !== 0n && nShifted !== a) {
-                shift += 2n;
-                nShifted = a >> shift;
-            }
-            shift -= 2n;
-            let result = 0n;
-            while (shift >= 0n) {
-                result <<= 1n;
-                const candidateResult = result + 1n;
-                if ((candidateResult * candidateResult) <= (a >> shift)) {
-                    result = candidateResult;
+            if (wasmBignum) {
+                try {
+                    return BigInt(await wasmBignum.sqrt(a.toString()));
                 }
-                shift -= 2n;
+                catch (e) {
+                    throw new RuntimeError(`sqrt: ${e}`);
+                }
             }
-            return result;
+            return sqrtJs(a);
         },
         n: 1,
     },
@@ -423,12 +422,13 @@ class RuntimeError extends Error {
     }
 }
 
-// `!` and `#` are, in the worst case (huge operands), handled by a WASM
-// module (see wasm-bignum/) that computes them with its own linear memory
-// instead of native BigInt, which is capped at a fixed bit length by the
-// JS engine. setWasmBignum() is called by worker-message-handler.js once
-// that module has finished loading; until then, and if it never loads,
-// factorial()/primorial() fall back to the pure-JS implementation below.
+// `!`, `#`, gcd(), lcm() and sqrt() are, in the worst case (huge
+// operands), handled by a WASM module (see wasm-bignum/) that computes
+// them with its own linear memory instead of native BigInt, which is
+// capped at a fixed bit length by the JS engine. setWasmBignum() is
+// called by worker-message-handler.js once that module has finished
+// loading; until then, and if it never loads, these fall back to the
+// pure-JS implementations below.
 let wasmBignum = null;
 function setWasmBignum(impl) {
     wasmBignum = impl;
@@ -482,6 +482,39 @@ function factorialJs(a) {
 function primorialJs(a) {
     const primes = sievePrimes(a);
     return productOfArray(primes, 0, primes.length);
+}
+
+function gcdJs(a, b) {
+    if (a === 0n || b === 0n) {
+        return 0n;
+    }
+    while (b !== 0n) {
+        [a, b] = [b, a % b];
+    }
+    return a;
+}
+
+function sqrtJs(a) {
+    if (a < 2n) {
+        return a;
+    }
+    let shift = 2n;
+    let nShifted = a >> shift;
+    while (nShifted !== 0n && nShifted !== a) {
+        shift += 2n;
+        nShifted = a >> shift;
+    }
+    shift -= 2n;
+    let result = 0n;
+    while (shift >= 0n) {
+        result <<= 1n;
+        const candidateResult = result + 1n;
+        if ((candidateResult * candidateResult) <= (a >> shift)) {
+            result = candidateResult;
+        }
+        shift -= 2n;
+    }
+    return result;
 }
 
 async function factorial(a) {
@@ -565,7 +598,7 @@ class Calculator {
                 }.bind(this))(s, n);
                 if (args instanceof Array) {
                     try {
-                        const r = f(...args);
+                        const r = await f(...args);
                         s.push(new Token(Token.Type.Literal, r));
                     }
                     catch (e) {

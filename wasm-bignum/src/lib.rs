@@ -13,11 +13,13 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see http://www.gnu.org/licenses/.
 
-//! Backing implementation for the calculator's `!` (factorial) and `#`
-//! (primorial) operators. Numbers cross the JS/WASM boundary as decimal
-//! strings (`BigInt.prototype.toString()` on the way in, `BigInt(...)` on
-//! the way out), so the only hard ceiling left is available memory, not
-//! the host JS engine's internal BigInt bit-length cap.
+//! Backing implementation for a few of the calculator's functions/operators
+//! that can get expensive on huge operands: `!` (factorial), `#`
+//! (primorial), `gcd()`, `lcm()` and `sqrt()`. Numbers cross the JS/WASM
+//! boundary as decimal strings (`BigInt.prototype.toString()` on the way
+//! in, `BigInt(...)` on the way out), so the only hard ceiling left is
+//! available memory, not the host JS engine's internal BigInt bit-length
+//! cap.
 //!
 //! Both `n!` and the primorial are computed by binary splitting: the
 //! range of factors is recursively halved and the two halves are
@@ -25,9 +27,14 @@
 //! avoids the worst case of the naive left-to-right accumulation, where
 //! every multiplication touches the full-size accumulator for the sake
 //! of a tiny factor.
+//!
+//! `gcd()` deliberately mirrors numbercruncher.js's plain-JS Euclidean
+//! loop (sign-of-dividend remainder, zero short-circuit) bit for bit
+//! instead of using num-integer's "canonical" non-negative gcd, so the
+//! WASM and JS-fallback paths can never disagree on a negative operand.
 
-use num_bigint::BigUint;
-use num_traits::One;
+use num_bigint::{BigInt, BigUint};
+use num_traits::{One, Zero};
 use wasm_bindgen::prelude::*;
 
 fn product_range(lo: u64, hi: u64) -> BigUint {
@@ -95,4 +102,47 @@ pub fn factorial(n: &str) -> Result<String, JsValue> {
 pub fn primorial(n: &str) -> Result<String, JsValue> {
     let n = parse_operand(n, "primorial")?;
     Ok(product_of_slice(&sieve_primes(n)).to_string())
+}
+
+fn parse_bigint(s: &str, fn_name: &str) -> Result<BigInt, JsValue> {
+    s.parse::<BigInt>()
+        .map_err(|_| JsValue::from_str(&format!("invalid operand for {}", fn_name)))
+}
+
+fn gcd_raw(mut a: BigInt, mut b: BigInt) -> BigInt {
+    if a.is_zero() || b.is_zero() {
+        return BigInt::zero();
+    }
+    while !b.is_zero() {
+        let r = &a % &b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+#[wasm_bindgen]
+pub fn gcd(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_bigint(a, "gcd")?;
+    let b = parse_bigint(b, "gcd")?;
+    Ok(gcd_raw(a, b).to_string())
+}
+
+#[wasm_bindgen]
+pub fn lcm(a: &str, b: &str) -> Result<String, JsValue> {
+    let a = parse_bigint(a, "lcm")?;
+    let b = parse_bigint(b, "lcm")?;
+    if a.is_zero() || b.is_zero() {
+        return Ok("0".to_string());
+    }
+    let g = gcd_raw(a.clone(), b.clone());
+    Ok((&a * &b / &g).to_string())
+}
+
+#[wasm_bindgen]
+pub fn sqrt(n: &str) -> Result<String, JsValue> {
+    let n = n
+        .parse::<BigUint>()
+        .map_err(|_| JsValue::from_str("cannot calculate square root of negative numbers"))?;
+    Ok(n.sqrt().to_string())
 }

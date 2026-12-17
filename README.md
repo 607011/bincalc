@@ -15,11 +15,11 @@ Write your formulas as you’re used to in JavaScript, one per line, e.g. `4*(b1
 ## Building
 
 The app itself is static (no build step). The postfix `!` (factorial) and
-`#` (primorial) operators are backed by a small WebAssembly module in
-`wasm-bignum/` for large operands, computed with its own linear memory
-instead of native `BigInt` (which has a fixed maximum size in JS engines).
-If it fails to load, both operators fall back to a pure-JS implementation
-automatically.
+`#` (primorial) operators, as well as `gcd()`, `lcm()` and `sqrt()`, are
+backed by a small WebAssembly module in `wasm-bignum/` for large operands,
+computed with its own linear memory instead of native `BigInt` (which has
+a fixed maximum size in JS engines). If it fails to load, all of them fall
+back to a pure-JS implementation automatically.
 
 To (re)build it, you need the Rust toolchain with the `wasm32-unknown-unknown`
 target and a matching `wasm-bindgen-cli` (see the version pinned in

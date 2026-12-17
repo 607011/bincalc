@@ -17,11 +17,11 @@
 
 self.importScripts('./numbercruncher.js')
 
-// Loading the WASM backend for '!'/'#' is inherently asynchronous
-// (fetching + compiling the module), so it's kicked off once here and
-// awaited at the top of onmessage. If it fails to load (offline, old
-// browser, blocked by CSP, ...), numbercruncher.js's factorial()/
-// primorial() silently fall back to their pure-JS implementation.
+// Loading the WASM backend for '!', '#', gcd(), lcm() and sqrt() is
+// inherently asynchronous (fetching + compiling the module), so it's
+// kicked off once here and awaited at the top of onmessage. If it fails
+// to load (offline, old browser, blocked by CSP, ...), those functions
+// in numbercruncher.js silently fall back to their pure-JS implementation.
 const wasmBignumReady = (async () => {
     try {
         const wasmBignum = await import('./wasm-bignum/pkg/bignum_wasm.js');
@@ -29,6 +29,9 @@ const wasmBignumReady = (async () => {
         setWasmBignum({
             factorial: wasmBignum.factorial,
             primorial: wasmBignum.primorial,
+            gcd: wasmBignum.gcd,
+            lcm: wasmBignum.lcm,
+            sqrt: wasmBignum.sqrt,
         });
     }
     catch (e) {
