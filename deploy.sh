@@ -12,11 +12,16 @@ DIST=dist
 mkdir -p ${DIST}
 
 echo "Collecting ..."
-while read filename; do
-    echo ${filename}
-    dir=$(dirname ${filename})
-    mkdir -p ${DIST}/${dir}
-    cp ${filename} ${DIST}/${filename}
+shopt -s nullglob
+while IFS= read -r pattern || [ -n "${pattern}" ]; do
+    [ -z "${pattern}" ] && continue
+    for filename in ${pattern}; do
+        [ -d "${filename}" ] && continue
+        echo ${filename}
+        dir=$(dirname ${filename})
+        mkdir -p ${DIST}/${dir}
+        cp ${filename} ${DIST}/${filename}
+    done
 done <files-to-copy.txt
 
 echo "Synching ..."
