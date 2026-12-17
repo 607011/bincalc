@@ -15,11 +15,17 @@
 
 //! Backing implementation for a few of the calculator's functions/operators
 //! that can get expensive on huge operands: `!` (factorial), `#`
-//! (primorial), `gcd()`, `lcm()` and `sqrt()`. Numbers cross the JS/WASM
-//! boundary as decimal strings (`BigInt.prototype.toString()` on the way
-//! in, `BigInt(...)` on the way out), so the only hard ceiling left is
-//! available memory, not the host JS engine's internal BigInt bit-length
-//! cap.
+//! (primorial), `gcd()`, `lcm()`, `sqrt()`, `modpow()` and
+//! `isProbablePrime()`. Numbers cross the JS/WASM boundary as *hexadecimal*
+//! strings (`BigInt.prototype.toString(16)` on the way in, parsed back with
+//! a small helper on the way out), not decimal: converting between a
+//! power-of-two base and a host engine's native binary BigInt
+//! representation is linear-time, while decimal is a true base conversion
+//! that some engines implement with an algorithm that is quadratic (or at
+//! least a lot more memory-hungry) in the digit count. For a multi-million-
+//! digit result that difference is the gap between "instant" and
+//! "RangeError: BigInt is too large to allocate" - a crash that was
+//! observed in Firefox (but not Chrome) for `839393!` before this change.
 //!
 //! Both `n!` and the primorial are computed by binary splitting: the
 //! range of factors is recursively halved and the two halves are
@@ -41,7 +47,7 @@
 //! library's probable-prime test.
 
 use num_bigint::{BigInt, BigUint, Sign};
-use num_traits::{One, Zero};
+use num_traits::{Num, One, Zero};
 use wasm_bindgen::prelude::*;
 
 fn product_range(lo: u64, hi: u64) -> BigUint {
@@ -88,7 +94,7 @@ fn sieve_primes(n: u64) -> Vec<u64> {
 }
 
 fn parse_operand(n: &str, operator_name: &str) -> Result<u64, JsValue> {
-    n.parse::<u64>().map_err(|_| {
+    u64::from_str_radix(n, 16).map_err(|_| {
         JsValue::from_str(&format!(
             "operand for {} is too large or not a non-negative integer",
             operator_name
@@ -102,18 +108,42 @@ pub fn factorial(n: &str) -> Result<String, JsValue> {
     if n == 0 {
         return Ok("1".to_string());
     }
-    Ok(product_range(1, n + 1).to_string())
+    Ok(product_range(1, n + 1).to_str_radix(16))
 }
 
 #[wasm_bindgen]
 pub fn primorial(n: &str) -> Result<String, JsValue> {
     let n = parse_operand(n, "primorial")?;
-    Ok(product_of_slice(&sieve_primes(n)).to_string())
+    Ok(product_of_slice(&sieve_primes(n)).to_str_radix(16))
 }
 
-fn parse_bigint(s: &str, fn_name: &str) -> Result<BigInt, JsValue> {
-    s.parse::<BigInt>()
-        .map_err(|_| JsValue::from_str(&format!("invalid operand for {}", fn_name)))
+// Operands cross the boundary as hex, with a plain '-' sign prefix for
+// negative values (exactly what `BigInt.prototype.toString(16)` produces
+// on the JS side), parsed by hand instead of via BigInt's own `FromStr`/
+// `from_str_radix`, since neither is documented to accept a sign for a
+// non-decimal radix.
+fn parse_hex_bigint(s: &str, fn_name: &str) -> Result<BigInt, JsValue> {
+    let (negative, digits) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s),
+    };
+    let magnitude = BigUint::from_str_radix(digits, 16)
+        .map_err(|_| JsValue::from_str(&format!("invalid operand for {}", fn_name)))?;
+    let sign = if negative && !magnitude.is_zero() {
+        Sign::Minus
+    } else {
+        Sign::Plus
+    };
+    Ok(BigInt::from_biguint(sign, magnitude))
+}
+
+fn to_hex_bigint(n: &BigInt) -> String {
+    let hex = n.magnitude().to_str_radix(16);
+    if n.sign() == Sign::Minus {
+        format!("-{}", hex)
+    } else {
+        hex
+    }
 }
 
 fn gcd_raw(mut a: BigInt, mut b: BigInt) -> BigInt {
@@ -130,28 +160,27 @@ fn gcd_raw(mut a: BigInt, mut b: BigInt) -> BigInt {
 
 #[wasm_bindgen]
 pub fn gcd(a: &str, b: &str) -> Result<String, JsValue> {
-    let a = parse_bigint(a, "gcd")?;
-    let b = parse_bigint(b, "gcd")?;
-    Ok(gcd_raw(a, b).to_string())
+    let a = parse_hex_bigint(a, "gcd")?;
+    let b = parse_hex_bigint(b, "gcd")?;
+    Ok(to_hex_bigint(&gcd_raw(a, b)))
 }
 
 #[wasm_bindgen]
 pub fn lcm(a: &str, b: &str) -> Result<String, JsValue> {
-    let a = parse_bigint(a, "lcm")?;
-    let b = parse_bigint(b, "lcm")?;
+    let a = parse_hex_bigint(a, "lcm")?;
+    let b = parse_hex_bigint(b, "lcm")?;
     if a.is_zero() || b.is_zero() {
         return Ok("0".to_string());
     }
     let g = gcd_raw(a.clone(), b.clone());
-    Ok((&a * &b / &g).to_string())
+    Ok(to_hex_bigint(&(&a * &b / &g)))
 }
 
 #[wasm_bindgen]
 pub fn sqrt(n: &str) -> Result<String, JsValue> {
-    let n = n
-        .parse::<BigUint>()
+    let n = BigUint::from_str_radix(n, 16)
         .map_err(|_| JsValue::from_str("cannot calculate square root of negative numbers"))?;
-    Ok(n.sqrt().to_string())
+    Ok(n.sqrt().to_str_radix(16))
 }
 
 fn nonneg_residue(a: &BigInt, m: &BigUint) -> BigUint {
@@ -163,9 +192,9 @@ fn nonneg_residue(a: &BigInt, m: &BigUint) -> BigUint {
 
 #[wasm_bindgen]
 pub fn modpow(a: &str, b: &str, m: &str) -> Result<String, JsValue> {
-    let a = parse_bigint(a, "modpow")?;
-    let b = parse_bigint(b, "modpow")?;
-    let m = parse_bigint(m, "modpow")?;
+    let a = parse_hex_bigint(a, "modpow")?;
+    let b = parse_hex_bigint(b, "modpow")?;
+    let m = parse_hex_bigint(m, "modpow")?;
     if m.is_zero() {
         return Err(JsValue::from_str("modpow: modulus must not be zero"));
     }
@@ -175,7 +204,7 @@ pub fn modpow(a: &str, b: &str, m: &str) -> Result<String, JsValue> {
     let modulus = m.magnitude().clone();
     let base = nonneg_residue(&a, &modulus);
     let exponent = b.to_biguint().expect("exponent is non-negative by construction");
-    Ok(base.modpow(&exponent, &modulus).to_string())
+    Ok(base.modpow(&exponent, &modulus).to_str_radix(16))
 }
 
 // First 12 primes: a fixed, well-known Miller-Rabin witness set that is
@@ -199,8 +228,7 @@ fn is_composite_witness(n: &BigUint, n_minus_one: &BigUint, d: &BigUint, r: u32,
 
 #[wasm_bindgen(js_name = isProbablePrime)]
 pub fn is_probable_prime(n: &str) -> Result<bool, JsValue> {
-    let n: BigUint = n
-        .parse()
+    let n = BigUint::from_str_radix(n, 16)
         .map_err(|_| JsValue::from_str("isProbablePrime: operand must be a non-negative integer"))?;
     if n < BigUint::from(2u32) {
         return Ok(false);

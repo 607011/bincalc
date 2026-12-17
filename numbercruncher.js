@@ -196,7 +196,7 @@ const AvailableFunctions = {
         f: async (...[a, b]) => {
             if (wasmBignum) {
                 try {
-                    return BigInt(await wasmBignum.gcd(a.toString(), b.toString()));
+                    return bigIntFromHex(await wasmBignum.gcd(a.toString(16), b.toString(16)));
                 }
                 catch (e) {
                     throw new RuntimeError(`gcd: ${e}`);
@@ -213,7 +213,7 @@ const AvailableFunctions = {
             }
             if (wasmBignum) {
                 try {
-                    return BigInt(await wasmBignum.lcm(a.toString(), b.toString()));
+                    return bigIntFromHex(await wasmBignum.lcm(a.toString(16), b.toString(16)));
                 }
                 catch (e) {
                     throw new RuntimeError(`lcm: ${e}`);
@@ -234,7 +234,7 @@ const AvailableFunctions = {
             }
             if (wasmBignum) {
                 try {
-                    return BigInt(await wasmBignum.sqrt(a.toString()));
+                    return bigIntFromHex(await wasmBignum.sqrt(a.toString(16)));
                 }
                 catch (e) {
                     throw new RuntimeError(`sqrt: ${e}`);
@@ -254,7 +254,7 @@ const AvailableFunctions = {
             }
             if (wasmBignum) {
                 try {
-                    return BigInt(await wasmBignum.modpow(a.toString(), b.toString(), m.toString()));
+                    return bigIntFromHex(await wasmBignum.modpow(a.toString(16), b.toString(16), m.toString(16)));
                 }
                 catch (e) {
                     throw new RuntimeError(`modpow: ${e}`);
@@ -268,7 +268,7 @@ const AvailableFunctions = {
         f: async (...[a]) => {
             if (wasmBignum) {
                 try {
-                    return (await wasmBignum.isProbablePrime(a.toString())) ? Calculator.TRUE : Calculator.FALSE;
+                    return (await wasmBignum.isProbablePrime(a.toString(16))) ? Calculator.TRUE : Calculator.FALSE;
                 }
                 catch (e) {
                     throw new RuntimeError(`isProbablePrime: ${e}`);
@@ -469,6 +469,17 @@ function setWasmBignum(impl) {
     wasmBignum = impl;
 }
 
+// Numbers cross the JS/WASM boundary as hex strings, not decimal:
+// BigInt.prototype.toString(16)/BigInt(hexString) only has to shuffle
+// bits, while decimal is a genuine base conversion that can turn into a
+// multi-second, memory-hungry operation for a multi-million-digit result
+// (observed as "RangeError: BigInt is too large to allocate" in Firefox
+// for 839393!, though not in Chrome). BigInt() itself refuses a '-' sign
+// on a non-decimal literal, so the sign has to be peeled off by hand.
+function bigIntFromHex(hex) {
+    return hex.startsWith('-') ? -BigInt(`0x${hex.slice(1)}`) : BigInt(`0x${hex}`);
+}
+
 // Binary splitting: recursively halve the range of factors and multiply
 // the two halves together, so operands stay roughly balanced in size,
 // rather than repeatedly multiplying a huge accumulator by one small
@@ -621,7 +632,7 @@ async function factorial(a) {
     }
     if (wasmBignum) {
         try {
-            return BigInt(await wasmBignum.factorial(a.toString()));
+            return bigIntFromHex(await wasmBignum.factorial(a.toString(16)));
         }
         catch (e) {
             throw new RuntimeError(`factorial: ${e}`);
@@ -636,7 +647,7 @@ async function primorial(a) {
     }
     if (wasmBignum) {
         try {
-            return BigInt(await wasmBignum.primorial(a.toString()));
+            return bigIntFromHex(await wasmBignum.primorial(a.toString(16)));
         }
         catch (e) {
             throw new RuntimeError(`primorial: ${e}`);
