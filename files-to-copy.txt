@@ -5,6 +5,8 @@ favicon.ico
 help.html
 default.css
 worker-message-handler.js
+wasm-bignum/pkg/bignum_wasm.js
+wasm-bignum/pkg/bignum_wasm_bg.wasm
 icons/favicon-48.png
 icons/favicon-57.png
 icons/favicon-60.png

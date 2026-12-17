@@ -12,6 +12,28 @@ Write your formulas as you’re used to in JavaScript, one per line, e.g. `4*(b1
 
 <img width="760" alt="screenshot of APC in action" src="https://github.com/607011/bincalc/assets/2240271/f2da867a-84e0-4e09-8b78-0ba75e504d29">
 
+## Building
+
+The app itself is static (no build step). The postfix `!` (factorial) and
+`#` (primorial) operators are backed by a small WebAssembly module in
+`wasm-bignum/` for large operands, computed with its own linear memory
+instead of native `BigInt` (which has a fixed maximum size in JS engines).
+If it fails to load, both operators fall back to a pure-JS implementation
+automatically.
+
+To (re)build it, you need the Rust toolchain with the `wasm32-unknown-unknown`
+target and a matching `wasm-bindgen-cli` (see the version pinned in
+`wasm-bignum/Cargo.toml`):
+
+```
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version <version>
+./build-wasm.sh
+```
+
+`deploy.sh` runs this automatically before collecting the files listed in
+`files-to-copy.txt`.
+
 ## Literature
 
  - Oliver Lau, Unendlich lang, BigInt: Rechnen mit beliebig großen ganzen Zahlen, [c’t 16/2019, S. 186](https://www.heise.de/select/ct/2019/16/1564400670423132)

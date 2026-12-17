@@ -17,7 +17,27 @@
 
 self.importScripts('./numbercruncher.js')
 
-self.onmessage = function(event) {
+// Loading the WASM backend for '!'/'#' is inherently asynchronous
+// (fetching + compiling the module), so it's kicked off once here and
+// awaited at the top of onmessage. If it fails to load (offline, old
+// browser, blocked by CSP, ...), numbercruncher.js's factorial()/
+// primorial() silently fall back to their pure-JS implementation.
+const wasmBignumReady = (async () => {
+    try {
+        const wasmBignum = await import('./wasm-bignum/pkg/bignum_wasm.js');
+        await wasmBignum.default();
+        setWasmBignum({
+            factorial: wasmBignum.factorial,
+            primorial: wasmBignum.primorial,
+        });
+    }
+    catch (e) {
+        console.warn('WASM bignum backend unavailable, falling back to pure JS implementation of !/#:', e);
+    }
+})();
+
+self.onmessage = async function(event) {
+    await wasmBignumReady;
     let dtCalc = 0;
     let dtRender = 0;
     const expressions = event.data.expressions;
@@ -28,7 +48,7 @@ self.onmessage = function(event) {
     for (const expression of expressions) {
         const calcT0 = Date.now();
         const expr = expression.replace(/\s+/g, '');
-        const { result, error } = calculator.calculate(expr);
+        const { result, error } = await calculator.calculate(expr);
         dtCalc += Date.now() - calcT0;
         if (error) {
             errorFound = true;

@@ -414,40 +414,95 @@ class RuntimeError extends Error {
     }
 }
 
-function factorial(a) {
+// `!` and `#` are, in the worst case (huge operands), handled by a WASM
+// module (see wasm-bignum/) that computes them with its own linear memory
+// instead of native BigInt, which is capped at a fixed bit length by the
+// JS engine. setWasmBignum() is called by worker-message-handler.js once
+// that module has finished loading; until then, and if it never loads,
+// factorial()/primorial() fall back to the pure-JS implementation below.
+let wasmBignum = null;
+function setWasmBignum(impl) {
+    wasmBignum = impl;
+}
+
+// Binary splitting: recursively halve the range of factors and multiply
+// the two halves together, so operands stay roughly balanced in size,
+// rather than repeatedly multiplying a huge accumulator by one small
+// factor at a time.
+function productRange(lo, hi) {
+    if (lo >= hi) {
+        return 1n;
+    }
+    if (hi - lo === 1n) {
+        return lo;
+    }
+    const mid = lo + (hi - lo) / 2n;
+    return productRange(lo, mid) * productRange(mid, hi);
+}
+
+function productOfArray(values, lo, hi) {
+    if (hi - lo === 0) {
+        return 1n;
+    }
+    if (hi - lo === 1) {
+        return values[lo];
+    }
+    const mid = lo + Math.floor((hi - lo) / 2);
+    return productOfArray(values, lo, mid) * productOfArray(values, mid, hi);
+}
+
+function sievePrimes(n) {
+    const nNum = Number(n);
+    const isComposite = new Uint8Array(nNum + 1);
+    const primes = [];
+    for (let i = 2; i <= nNum; ++i) {
+        if (!isComposite[i]) {
+            primes.push(BigInt(i));
+            for (let j = i * i; j <= nNum; j += i) {
+                isComposite[j] = 1;
+            }
+        }
+    }
+    return primes;
+}
+
+function factorialJs(a) {
+    return a === 0n ? 1n : productRange(1n, a + 1n);
+}
+
+function primorialJs(a) {
+    const primes = sievePrimes(a);
+    return productOfArray(primes, 0, primes.length);
+}
+
+async function factorial(a) {
     if (a < 0n) {
         throw new RuntimeError('factorial of a negative number is not defined');
     }
-    let result = 1n;
-    for (let i = 2n; i <= a; ++i) {
-        result *= i;
-    }
-    return result;
-}
-
-function isPrime(n) {
-    if (n < 2n) {
-        return false;
-    }
-    for (let d = 2n; d * d <= n; ++d) {
-        if (n % d === 0n) {
-            return false;
+    if (wasmBignum) {
+        try {
+            return BigInt(await wasmBignum.factorial(a.toString()));
+        }
+        catch (e) {
+            throw new RuntimeError(`factorial: ${e}`);
         }
     }
-    return true;
+    return factorialJs(a);
 }
 
-function primorial(a) {
+async function primorial(a) {
     if (a < 0n) {
         throw new RuntimeError('primorial of a negative number is not defined');
     }
-    let result = 1n;
-    for (let i = 2n; i <= a; ++i) {
-        if (isPrime(i)) {
-            result *= i;
+    if (wasmBignum) {
+        try {
+            return BigInt(await wasmBignum.primorial(a.toString()));
+        }
+        catch (e) {
+            throw new RuntimeError(`primorial: ${e}`);
         }
     }
-    return result;
+    return primorialJs(a);
 }
 
 class Calculator {
@@ -458,7 +513,7 @@ class Calculator {
     static TRUE = 1n;
     static FALSE = 0n;
 
-    calculate(expr) {
+    async calculate(expr) {
         const { tokens, error } = ShuntingYard.tokenize(expr);
         if (error) {
             return { error: error };
@@ -524,8 +579,8 @@ class Calculator {
                         switch (t.value) {
                             case Token.Symbols.UnaryMinus: s.top.value = -a; break;
                             case '~': s.top.value = ~a; break;
-                            case '!': s.top.value = factorial(a); break;
-                            case '#': s.top.value = primorial(a); break;
+                            case '!': s.top.value = await factorial(a); break;
+                            case '#': s.top.value = await primorial(a); break;
                             default: break;
                         }
                     }

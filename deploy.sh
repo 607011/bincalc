@@ -6,6 +6,8 @@
 
 source .env
 
+./build-wasm.sh
+
 DIST=dist
 mkdir -p ${DIST}
 
