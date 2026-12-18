@@ -3,7 +3,7 @@ static/js/numbercruncher.js
 static/js/calc.js
 favicon.ico
 help.html
-default.css
+static/css/default.css
 static/js/worker-message-handler.js
 wasm-bignum/pkg/bignum_wasm.js
 wasm-bignum/pkg/bignum_wasm_bg.wasm

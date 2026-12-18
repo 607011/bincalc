@@ -7,28 +7,28 @@
 @font-face {
     font-family: 'Viktor Mono';
     font-display: swap;
-    src: url(static/fonts/VictorMono-Regular.woff2) format("woff2");
+    src: url(../fonts/VictorMono-Regular.woff2) format("woff2");
 }
 
 @font-face {
     font-family: 'Viktor Mono';
     font-display: swap;
     font-weight: bold;
-    src: url(static/fonts/VictorMono-Bold.woff2) format("woff2");
+    src: url(../fonts/VictorMono-Bold.woff2) format("woff2");
 }
 
 @font-face {
     font-family: 'Viktor Mono';
     font-display: swap;
     font-weight: bolder;
-    src: url(static/fonts/VictorMono-Medium.woff2) format("woff2");
+    src: url(../fonts/VictorMono-Medium.woff2) format("woff2");
 }
 
 @font-face {
     font-family: 'Viktor Mono';
     font-display: swap;
     font-style: italic;
-    src: url(static/fonts/VictorMono-Italic.woff2) format("woff2");
+    src: url(../fonts/VictorMono-Italic.woff2) format("woff2");
 }
 
 @font-face {
@@ -36,7 +36,7 @@
     font-display: swap;
     font-weight: bold;
     font-style: italic;
-    src: url(static/fonts/VictorMono-BoldItalic.woff2) format("woff2");
+    src: url(../fonts/VictorMono-BoldItalic.woff2) format("woff2");
 }
 
 html,
