@@ -1,10 +1,10 @@
 index.html
-numbercruncher.js
-calc.js
+static/js/numbercruncher.js
+static/js/calc.js
 favicon.ico
 help.html
 default.css
-worker-message-handler.js
+static/js/worker-message-handler.js
 wasm-bignum/pkg/bignum_wasm.js
 wasm-bignum/pkg/bignum_wasm_bg.wasm
 icons/favicon-48.png

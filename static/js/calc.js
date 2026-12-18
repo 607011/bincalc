@@ -117,7 +117,7 @@
     };
 
     const initWorker = () => {
-        numberCruncher = new Worker('worker-message-handler.js');
+        numberCruncher = new Worker('static/js/worker-message-handler.js');
         numberCruncher.onmessage = numberCruncherReady;
     };
 

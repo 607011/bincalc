@@ -25,7 +25,7 @@ self.importScripts('./numbercruncher.js')
 // their pure-JS implementation.
 const wasmBignumReady = (async () => {
     try {
-        const wasmBignum = await import('./wasm-bignum/pkg/bignum_wasm.js');
+        const wasmBignum = await import('../../wasm-bignum/pkg/bignum_wasm.js');
         await wasmBignum.default();
         setWasmBignum({
             factorial: wasmBignum.factorial,

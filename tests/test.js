@@ -17,7 +17,7 @@ const assert = require('assert')
 const fs = require('fs')
 const vm = require('vm')
 
-vm.runInThisContext(fs.readFileSync('../numbercruncher.js'))
+vm.runInThisContext(fs.readFileSync('../static/js/numbercruncher.js'))
 
 it('testing Stack', () => {
   let stack = new Stack()
