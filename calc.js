@@ -155,13 +155,57 @@
         }
     };
 
+    const insertTextAtSelection = text => {
+        inputPaneEl.focus();
+        // A plain text node can't carry a line break - #input-pane isn't
+        // `white-space: pre`, so an embedded '\n' just gets collapsed into
+        // a space on render, merging every pasted formula onto one line.
+        // Build <br>s between the lines instead, the way execCommand's
+        // built-in 'insertText' used to.
+        const fragment = document.createDocumentFragment();
+        let lastNode = null;
+        text.split('\n').forEach((line, i) => {
+            if (i > 0) {
+                lastNode = document.createElement('br');
+                fragment.appendChild(lastNode);
+            }
+            lastNode = document.createTextNode(line);
+            fragment.appendChild(lastNode);
+        });
+        const selection = window.getSelection();
+        let range;
+        if (selection && selection.rangeCount > 0 && inputPaneEl.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+            range = selection.getRangeAt(0);
+        }
+        else {
+            range = document.createRange();
+            range.selectNodeContents(inputPaneEl);
+            range.collapse(false);
+        }
+        range.deleteContents();
+        range.insertNode(fragment);
+        if (lastNode) {
+            range.setStartAfter(lastNode);
+            range.collapse(true);
+            if (selection) {
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+        }
+        inputPaneEl.dispatchEvent(new InputEvent('input', {
+            bubbles: true,
+            inputType: 'insertText',
+            data: text
+        }));
+    };
+
     const onKeyDown = event => {
         switch (event.key) {
             case 'v':
                 if (typeof navigator.clipboard.readText === 'function' && (event.metaKey || event.ctrlKey)) {
                     navigator.clipboard.readText()
                         .then(clipboardText => {
-                            document.execCommand('insertText', false, clipboardText);
+                            insertTextAtSelection(clipboardText);
                         });
                     event.stopPropagation();
                     event.preventDefault();
@@ -225,7 +269,7 @@
                 const pastedData = clipboardData.getData('Text');
                 const parser = new DOMParser().parseFromString(pastedData, 'text/html');
                 const clipboardText = parser.body.textContent || '';
-                document.execCommand('insertText', false, clipboardText);
+                insertTextAtSelection(clipboardText);
                 event.preventDefault();
                 event.stopPropagation();
             });
